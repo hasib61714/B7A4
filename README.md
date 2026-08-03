@@ -330,21 +330,26 @@ npm run test:coverage
 
 ## 🚢 Deployment
 
-Ships with configuration for three targets:
+**➡️ Step-by-step guide: [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)** (Supabase + Vercel, ~15 min)
 
 | Target | File | Notes |
 |---|---|---|
+| **Vercel** | `vercel.json`, `api/index.ts` | Serverless — every route goes to one Express function |
 | **Render** | `render.yaml` | Blueprint provisions the API + managed Postgres |
-| **Vercel** | `vercel.json` | Serverless; `vercel-build` runs migrations |
 | **Docker** | `Dockerfile` | Multi-stage, non-root, health-checked |
 
-Checklist:
+Short version for Supabase + Vercel:
 
-1. Set every variable from `.env.example` in the platform dashboard.
-2. `SERVER_URL` must be the public HTTPS URL (gateway callbacks depend on it).
-3. `npm run prisma:deploy` applies migrations; run `npm run seed` once for the admin account.
-4. Register the Stripe webhook at `{SERVER_URL}/api/payments/webhook/stripe`.
-5. Point the SSLCommerz IPN at `{SERVER_URL}/api/payments/sslcommerz/ipn`.
+1. Create the Supabase project; take **two** connection strings — the
+   **transaction pooler** (port 6543) as `DATABASE_URL`, and the **direct**
+   connection (port 5432) as `DIRECT_URL`. A pooler cannot run migrations.
+2. Locally, with both in `.env`: `npm run db:setup` — migrates and seeds the admin.
+3. Push to GitHub, import the repo on Vercel, framework preset **Other**.
+4. Add the environment variables from `.env.example`; `SERVER_URL` must be the
+   real Vercel HTTPS URL, since gateway callbacks are built from it.
+5. Deploy, then check `/health` and `/api/docs`.
+6. Add gateway keys whenever you're ready — no code changes, no redeploy of
+   anything but the environment.
 
 ---
 
