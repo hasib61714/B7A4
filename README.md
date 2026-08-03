@@ -92,8 +92,16 @@ invalid configuration, naming every offending variable.
 
 ### 4. Migrate and seed
 
+Pointing at a fresh database (local or cloud) is one command:
+
 ```bash
-npm run prisma:migrate      # create the schema
+npm run db:setup            # generate client + apply migrations + seed
+```
+
+Or step by step during development:
+
+```bash
+npm run prisma:migrate      # create/alter the schema, generating a new migration
 npm run seed                # demo data + admin account
 ```
 
