@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.git
+.env
+.env.*
+!.env.example
+tests
+docs
+*.md
+.vercel
+.claude
+.windsurf
+.agents
