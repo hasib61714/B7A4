@@ -15,6 +15,11 @@ const envSchema = z.object({
   API_PREFIX: z.string().default('/api'),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  /** Direct (non-pooled) connection, used by the Prisma CLI for migrations. */
+  DIRECT_URL: z.string().optional(),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
+  /** Set automatically by Vercel; used to detect a serverless environment. */
+  VERCEL: z.string().optional(),
 
   JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('1d'),
@@ -73,6 +78,13 @@ export const config = {
   serverUrl: env.SERVER_URL.replace(/\/$/, ''),
 
   databaseUrl: env.DATABASE_URL,
+  isServerless: Boolean(env.VERCEL),
+  /**
+   * A serverless instance handles one request at a time, so a single
+   * connection per instance is enough - and it keeps hundreds of cold starts
+   * from exhausting a pooler's connection budget.
+   */
+  databasePoolMax: env.DATABASE_POOL_MAX ?? (env.VERCEL ? 1 : 10),
 
   jwt: {
     accessSecret: env.JWT_ACCESS_SECRET,

@@ -22,10 +22,11 @@ const pool =
   globalForPrisma.__fixitnowPool ??
   new Pool({
     connectionString: config.databaseUrl,
-    // Serverless platforms recycle instances aggressively; a small pool with a
-    // short idle timeout avoids holding connections the platform will discard.
-    max: config.isProduction ? 10 : 5,
-    idleTimeoutMillis: 30_000,
+    // On serverless this is 1 (see config.databasePoolMax): each instance
+    // serves one request at a time, and hundreds of cold starts would
+    // otherwise exhaust a pooler's connection budget.
+    max: config.databasePoolMax,
+    idleTimeoutMillis: config.isServerless ? 10_000 : 30_000,
     connectionTimeoutMillis: 10_000,
   });
 
