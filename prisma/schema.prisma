@@ -1,0 +1,307 @@
+// ---------------------------------------------------------------------------
+// FixItNow - Home Services Marketplace
+// Prisma schema (PostgreSQL)
+// ---------------------------------------------------------------------------
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  CUSTOMER
+  TECHNICIAN
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  BANNED
+}
+
+/// REQUESTED -> ACCEPTED -> PAID -> IN_PROGRESS -> COMPLETED
+/// REQUESTED -> DECLINED (by technician)
+/// REQUESTED | ACCEPTED | PAID -> CANCELLED (by customer, before IN_PROGRESS)
+enum BookingStatus {
+  REQUESTED
+  ACCEPTED
+  DECLINED
+  PAID
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentProvider {
+  STRIPE
+  SSLCOMMERZ
+}
+
+enum PaymentMethod {
+  CARD
+  MOBILE_BANKING
+  NET_BANKING
+  WALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PriceUnit {
+  FIXED
+  HOURLY
+}
+
+enum WeekDay {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+model User {
+  id        String     @id @default(uuid())
+  name      String     @db.VarChar(100)
+  email     String     @unique @db.VarChar(180)
+  password  String
+  phone     String?    @db.VarChar(20)
+  address   String?    @db.VarChar(255)
+  city      String?    @db.VarChar(80)
+  avatarUrl String?
+  role      Role       @default(CUSTOMER)
+  status    UserStatus @default(ACTIVE)
+
+  /// Invalidates every JWT issued before this moment (used on password change / ban).
+  passwordChangedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  technicianProfile TechnicianProfile?
+  customerBookings  Booking[]          @relation("CustomerBookings")
+  reviews           Review[]           @relation("CustomerReviews")
+  payments          Payment[]
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model TechnicianProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  bio             String?  @db.VarChar(1000)
+  experienceYears Int      @default(0)
+  hourlyRate      Decimal  @default(0) @db.Decimal(10, 2)
+  city            String?  @db.VarChar(80)
+  area            String?  @db.VarChar(120)
+  address         String?  @db.VarChar(255)
+  skills          String[] @default([])
+  nationalIdNo    String?  @db.VarChar(50)
+
+  isVerified  Boolean @default(false)
+  isAvailable Boolean @default(true)
+
+  /// Denormalised rating aggregates, recalculated on every new review.
+  avgRating    Float @default(0)
+  totalReviews Int   @default(0)
+  totalJobs    Int   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services     Service[]
+  availability AvailabilitySlot[]
+  bookings     Booking[]          @relation("TechnicianBookings")
+  reviews      Review[]           @relation("TechnicianReviews")
+
+  @@index([city, isAvailable])
+  @@index([avgRating])
+  @@map("technician_profiles")
+}
+
+model Category {
+  id          String  @id @default(uuid())
+  name        String  @unique @db.VarChar(80)
+  slug        String  @unique @db.VarChar(80)
+  description String? @db.VarChar(500)
+  icon        String? @db.VarChar(80)
+  isActive    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  services Service[]
+  bookings Booking[]
+
+  @@map("categories")
+}
+
+model Service {
+  id           String @id @default(uuid())
+  technicianId String
+  categoryId   String
+
+  title           String    @db.VarChar(120)
+  description     String?   @db.VarChar(1000)
+  price           Decimal   @db.Decimal(10, 2)
+  priceUnit       PriceUnit @default(FIXED)
+  durationMinutes Int       @default(60)
+  isActive        Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  technician TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  category   Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  bookings   Booking[]
+
+  @@unique([technicianId, title])
+  @@index([categoryId, isActive])
+  @@index([price])
+  @@map("services")
+}
+
+model AvailabilitySlot {
+  id           String @id @default(uuid())
+  technicianId String
+
+  dayOfWeek WeekDay
+  /// 24h "HH:mm" local time, validated at the API layer.
+  startTime String  @db.VarChar(5)
+  endTime   String  @db.VarChar(5)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  technician TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+
+  @@unique([technicianId, dayOfWeek, startTime, endTime])
+  @@index([technicianId, dayOfWeek])
+  @@map("availability_slots")
+}
+
+model Booking {
+  id          String @id @default(uuid())
+  bookingCode String @unique @db.VarChar(24)
+
+  customerId   String
+  technicianId String
+  serviceId    String
+  categoryId   String
+
+  scheduledAt     DateTime
+  durationMinutes Int      @default(60)
+  address         String   @db.VarChar(255)
+  city            String?  @db.VarChar(80)
+  phone           String?  @db.VarChar(20)
+  notes           String?  @db.VarChar(1000)
+
+  amount Decimal       @db.Decimal(10, 2)
+  status BookingStatus @default(REQUESTED)
+
+  declineReason String?   @db.VarChar(255)
+  cancelReason  String?   @db.VarChar(255)
+  acceptedAt    DateTime?
+  declinedAt    DateTime?
+  paidAt        DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  cancelledAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customer   User              @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  technician TechnicianProfile @relation("TechnicianBookings", fields: [technicianId], references: [id], onDelete: Restrict)
+  service    Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  category   Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  payments   Payment[]
+  review     Review?
+
+  @@index([customerId, status])
+  @@index([technicianId, status])
+  @@index([scheduledAt])
+  @@map("bookings")
+}
+
+model Payment {
+  id            String @id @default(uuid())
+  /// Internal transaction reference sent to the gateway (also the SSLCommerz tran_id).
+  transactionId String @unique @db.VarChar(64)
+
+  bookingId  String
+  customerId String
+
+  amount   Decimal @db.Decimal(10, 2)
+  currency String  @default("BDT") @db.VarChar(3)
+
+  provider PaymentProvider
+  method   PaymentMethod?
+  status   PaymentStatus   @default(PENDING)
+
+  /// Stripe Checkout Session id / SSLCommerz sessionkey.
+  gatewaySessionId String? @db.VarChar(255)
+  /// Stripe PaymentIntent id / SSLCommerz val_id.
+  gatewayReference String? @db.VarChar(255)
+  gatewayPayload   Json?
+  failureReason    String? @db.VarChar(500)
+
+  paidAt   DateTime?
+  failedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer User    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, status])
+  @@index([customerId, status])
+  @@index([gatewaySessionId])
+  @@map("payments")
+}
+
+model Review {
+  id           String @id @default(uuid())
+  bookingId    String @unique
+  customerId   String
+  technicianId String
+
+  rating  Int     @db.SmallInt
+  comment String? @db.VarChar(1000)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  booking    Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer   User              @relation("CustomerReviews", fields: [customerId], references: [id], onDelete: Cascade)
+  technician TechnicianProfile @relation("TechnicianReviews", fields: [technicianId], references: [id], onDelete: Cascade)
+
+  @@index([technicianId, rating])
+  @@map("reviews")
+}
